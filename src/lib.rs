@@ -48,20 +48,22 @@ fn names(dir: &Path) -> io::Result<HashSet<String>> {
     Ok(list(dir)?.into_iter().map(|(n, _)| n.to_lowercase()).collect())
 }
 
-/// Names of the .json files in dir.
+/// Names of the .json files in dir, leaving out dot files such as macOS's ._ companions.
 fn jsons(dir: &Path) -> io::Result<Vec<String>> {
-    Ok(list(dir)?.into_iter().filter(|(n, d)| !d && n.to_lowercase().ends_with(".json")).map(|(n, _)| n).collect())
+    let is_json = |n: &str| !n.starts_with('.') && n.to_lowercase().ends_with(".json");
+    Ok(list(dir)?.into_iter().filter(|(n, d)| !d && is_json(n)).map(|(n, _)| n).collect())
 }
 
-/// True when every file the instance JSON loads is in its folder.
-fn has_files(sd: &Path, json: &Path) -> io::Result<bool> {
+/// Whether every file the instance JSON loads is in its folder; None when the JSON cannot be read as an instance, so
+/// the caller leaves it where it is.
+fn has_files(sd: &Path, json: &Path) -> io::Result<Option<bool>> {
     let mut buf = vec![];
     fs::File::open(json)?.take(1 << 20).read_to_end(&mut buf)?; // Take reads without a metadata size hint
-    let v: serde_json::Value = serde_json::from_slice(&buf)?;
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf) else { return Ok(None) };
     let inst = &v["instance"];
-    let have = names(&sd.join("Assets/ng/common").join(inst["data_path"].as_str().unwrap_or("")))?;
-    let slots = inst["data_slots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-    Ok(slots.iter().all(|s| s["filename"].as_str().is_some_and(|f| have.contains(&f.to_lowercase()))))
+    let (Some(path), Some(slots)) = (inst["data_path"].as_str(), inst["data_slots"].as_array()) else { return Ok(None) };
+    let have = names(&sd.join("Assets/ng/common").join(path))?;
+    Ok(Some(slots.iter().all(|s| s["filename"].as_str().is_some_and(|f| have.contains(&f.to_lowercase())))))
 }
 
 fn remove_if_empty(d: &Path) -> io::Result<()> {
@@ -111,13 +113,13 @@ pub fn sync(sd: &Path, show_all: bool) -> io::Result<(usize, usize)> {
     for n in jsons(&hidden)? {
         if in_list.contains(&n.to_lowercase()) {
             fs::remove_file(hidden.join(&n))?; // a new version of the core brought it back: keep the new copy
-        } else if show_all || has_files(sd, &hidden.join(&n))? {
+        } else if show_all || has_files(sd, &hidden.join(&n))? == Some(true) {
             fs::rename(hidden.join(&n), shown.join(&n))?;
         }
     }
     if !show_all {
         for n in jsons(&shown)? {
-            if !has_files(sd, &shown.join(&n))? {
+            if has_files(sd, &shown.join(&n))? == Some(false) {
                 match fs::create_dir(&hidden) {
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                     r => r?,
@@ -244,6 +246,28 @@ mod tests {
         fs::create_dir_all(common.join("d")).unwrap();
         fs::write(common.join("d/prom"), b"x").unwrap();
         assert_eq!(sync(&t, false).unwrap(), (4, 1));
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    // Files another tool or OS may leave in the list: they stay where they are and do not stop the run.
+    #[test]
+    fn odd_files_stay() {
+        let t = std::env::temp_dir().join(format!("neomillie-plugin-odd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        let shown = t.join("Assets/ng").join(CORE);
+        fs::create_dir_all(t.join("Assets/ng/common/a")).unwrap();
+        fs::write(t.join("Assets/ng/common/a/PROM"), b"x").unwrap(); // case differs from the JSON, as exFAT allows
+        game(&t, "Game A", "a", &["prom"], "");
+        game(&t, "Game B", "b", &["prom"], "");
+        fs::write(shown.join("._Game B.json"), [0u8, 5, 22, 7]).unwrap(); // macOS AppleDouble companion
+        fs::write(shown.join("Broken.json"), b"{ not json").unwrap();
+        fs::write(shown.join("Other.json"), br#"{"core": {}}"#).unwrap();
+        fs::write(shown.join("Upper.JSON"), br#"{"instance": {"data_path": "z", "data_slots": [{"filename": "p"}]}}"#).unwrap();
+        assert_eq!(sync(&t, false).unwrap(), (3, 2)); // A, Broken, Other shown; B, Upper hidden
+        for n in ["._Game B.json", "Broken.json", "Other.json", "Game A.json"] {
+            assert!(shown.join(n).exists(), "{n}");
+        }
+        assert_eq!(sync(&t, true).unwrap(), (5, 0));
         fs::remove_dir_all(&t).unwrap();
     }
 }
