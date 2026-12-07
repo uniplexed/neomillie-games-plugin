@@ -11,61 +11,82 @@
 //! them all. This moves the JSON of every game whose folder in Assets/ng/common/ lacks a file to
 //! uniplexed-NeoMillie-hidden/ at the card's root, and moves back the ones whose files are now there. Version 0.6.1
 //! kept clone sets, and their memory cards in Saves/ng/{core}/, in an _alternatives/ subfolder: this moves them up to
-//! the single list, dropping a JSON already there and leaving a card whose name is taken. It is a port of the core's uniplexed-NeoMillie-games.py and
-//! shares its hidden folder, so either can undo the other.
+//! the single list, dropping a JSON already there and leaving a card whose name is taken. It is a port of the core's
+//! uniplexed-NeoMillie-games.py and shares its hidden folder, so either can undo the other.
 
+use std::collections::HashSet;
 use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::io::{self, Read};
+use std::path::Path;
+
+// pupdate's WASI runtime panics when it converts a file time before 1970, and the Pocket leaves the last-access time
+// of the files it writes (memory cards, their folders) at 0, which reads as 1601. So this code never asks for a file's
+// metadata: no exists, is_file, is_dir, create_dir_all or fs::read (which stats for a size hint). It lists folders
+// instead, and readdir entries carry no times. Names compare case-insensitively, as on the Pocket's exFAT card.
 
 const CORE: &str = "uniplexed.NeoMillie";
 const HIDDEN: &str = "uniplexed-NeoMillie-hidden";
 const ALT: &str = "_alternatives"; // 0.6.1 subfolder for clone sets, now merged into the main list
 
-/// True when every file the instance JSON loads is in its folder.
-fn has_files(sd: &Path, json: &Path) -> io::Result<bool> {
-    let v: serde_json::Value = serde_json::from_slice(&fs::read(json)?)?;
-    let inst = &v["instance"];
-    let folder = sd.join("Assets/ng/common").join(inst["data_path"].as_str().unwrap_or(""));
-    let slots = inst["data_slots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-    Ok(slots.iter().all(|s| s["filename"].as_str().is_some_and(|f| folder.join(f).is_file())))
-}
-
-/// Every .json under dir, subfolders included, sorted.
-fn jsons(dir: &Path) -> io::Result<Vec<PathBuf>> {
+/// (name, is folder) of every entry in dir; none when dir does not exist.
+fn list(dir: &Path) -> io::Result<Vec<(String, bool)>> {
+    let rd = match fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        r => r?,
+    };
     let mut v = vec![];
-    if dir.is_dir() {
-        for e in fs::read_dir(dir)? {
-            let p = e?.path();
-            if p.is_dir() {
-                v.extend(jsons(&p)?);
-            } else if p.extension().is_some_and(|x| x == "json") {
-                v.push(p);
-            }
-        }
+    for e in rd {
+        let e = e?;
+        v.push((e.file_name().to_string_lossy().into_owned(), e.file_type()?.is_dir()));
     }
     v.sort();
     Ok(v)
 }
 
-/// Moves the JSONs that 0.6.1 put in base/_alternatives/ up to base, dropping those already there.
-fn flatten(base: &Path) -> io::Result<()> {
-    for j in jsons(&base.join(ALT))? {
-        let top = base.join(j.file_name().unwrap());
-        if top.exists() {
-            fs::remove_file(&j)?;
-        } else {
-            fs::rename(&j, top)?;
-        }
-    }
-    remove_if_empty(&base.join(ALT))
+/// Lower-case names of the entries in dir.
+fn names(dir: &Path) -> io::Result<HashSet<String>> {
+    Ok(list(dir)?.into_iter().map(|(n, _)| n.to_lowercase()).collect())
+}
+
+/// Names of the .json files in dir.
+fn jsons(dir: &Path) -> io::Result<Vec<String>> {
+    Ok(list(dir)?.into_iter().filter(|(n, d)| !d && n.to_lowercase().ends_with(".json")).map(|(n, _)| n).collect())
+}
+
+/// True when every file the instance JSON loads is in its folder.
+fn has_files(sd: &Path, json: &Path) -> io::Result<bool> {
+    let mut buf = vec![];
+    fs::File::open(json)?.take(1 << 20).read_to_end(&mut buf)?; // Take reads without a metadata size hint
+    let v: serde_json::Value = serde_json::from_slice(&buf)?;
+    let inst = &v["instance"];
+    let have = names(&sd.join("Assets/ng/common").join(inst["data_path"].as_str().unwrap_or("")))?;
+    let slots = inst["data_slots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    Ok(slots.iter().all(|s| s["filename"].as_str().is_some_and(|f| have.contains(&f.to_lowercase()))))
 }
 
 fn remove_if_empty(d: &Path) -> io::Result<()> {
-    if d.is_dir() && fs::read_dir(d)?.next().is_none() {
-        fs::remove_dir(d)?;
+    match fs::read_dir(d) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        r => {
+            if r?.next().is_none() {
+                fs::remove_dir(d)?;
+            }
+            Ok(())
+        }
     }
-    Ok(())
+}
+
+/// Moves the JSONs that 0.6.1 put in base/_alternatives/ up to base, dropping those already there.
+fn flatten(base: &Path) -> io::Result<()> {
+    let top = names(base)?;
+    for n in jsons(&base.join(ALT))? {
+        if top.contains(&n.to_lowercase()) {
+            fs::remove_file(base.join(ALT).join(&n))?;
+        } else {
+            fs::rename(base.join(ALT).join(&n), base.join(&n))?;
+        }
+    }
+    remove_if_empty(&base.join(ALT))
 }
 
 /// (shown, hidden) game counts after moving each JSON to where it belongs. Every move is one rename, so a plugin
@@ -73,37 +94,35 @@ fn remove_if_empty(d: &Path) -> io::Result<()> {
 pub fn sync(sd: &Path, show_all: bool) -> io::Result<(usize, usize)> {
     let shown = sd.join("Assets/ng").join(CORE);
     let hidden = sd.join(HIDDEN);
-    if !shown.is_dir() {
+    if !names(&sd.join("Assets/ng"))?.contains(&CORE.to_lowercase()) {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} not found on the card", shown.display())));
     }
     flatten(&shown)?;
     flatten(&hidden)?;
     let saves = sd.join("Saves/ng").join(CORE);
-    if saves.join(ALT).is_dir() {
-        for e in fs::read_dir(saves.join(ALT))? {
-            let card = e?.path();
-            let top = saves.join(card.file_name().unwrap());
-            if card.is_file() && !top.exists() {
-                fs::rename(&card, top)?; // the Pocket keeps a game's memory card beside its JSON, now at the top
-            }
+    let top = names(&saves)?;
+    for (n, is_dir) in list(&saves.join(ALT))? {
+        if !is_dir && !top.contains(&n.to_lowercase()) {
+            fs::rename(saves.join(ALT).join(&n), saves.join(&n))?; // the Pocket keeps a memory card beside its JSON
         }
-        remove_if_empty(&saves.join(ALT))?;
     }
-    for j in jsons(&hidden)? {
-        let dest = shown.join(j.strip_prefix(&hidden).unwrap());
-        if dest.exists() {
-            fs::remove_file(&j)?; // a new version of the core brought it back: keep the new copy
-        } else if show_all || has_files(sd, &j)? {
-            fs::create_dir_all(dest.parent().unwrap())?;
-            fs::rename(&j, dest)?;
+    remove_if_empty(&saves.join(ALT))?;
+    let in_list = names(&shown)?;
+    for n in jsons(&hidden)? {
+        if in_list.contains(&n.to_lowercase()) {
+            fs::remove_file(hidden.join(&n))?; // a new version of the core brought it back: keep the new copy
+        } else if show_all || has_files(sd, &hidden.join(&n))? {
+            fs::rename(hidden.join(&n), shown.join(&n))?;
         }
     }
     if !show_all {
-        for j in jsons(&shown)? {
-            if !has_files(sd, &j)? {
-                let dest = hidden.join(j.strip_prefix(&shown).unwrap());
-                fs::create_dir_all(dest.parent().unwrap())?;
-                fs::rename(&j, dest)?;
+        for n in jsons(&shown)? {
+            if !has_files(sd, &shown.join(&n))? {
+                match fs::create_dir(&hidden) {
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                    r => r?,
+                }
+                fs::rename(shown.join(&n), hidden.join(&n))?;
             }
         }
     }
@@ -197,8 +216,7 @@ mod tests {
         game(&t, "Game B", "b", &["prom"], "");
         game(&t, "Game C", "a", &["prom", "prom1"], ""); // folder there, one file missing
         assert_eq!(sync(&t, false).unwrap(), (1, 2));
-        let names: Vec<_> = jsons(&hidden).unwrap().iter().map(|p| p.file_name().unwrap().to_owned()).collect();
-        assert_eq!(names, ["Game B.json", "Game C.json"]);
+        assert_eq!(jsons(&hidden).unwrap(), ["Game B.json", "Game C.json"]);
         assert_eq!(sync(&t, false).unwrap(), (1, 2)); // nothing to do the second time
         fs::write(common.join("a/prom1"), b"x").unwrap();
         assert_eq!(sync(&t, false).unwrap(), (2, 1)); // a game added to the card comes back

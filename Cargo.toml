@@ -1,6 +1,6 @@
 [package]
 name = "neomillie-games-plugin"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Pocket plugin that lists only the NeoMillie games whose files are on the SD card"
