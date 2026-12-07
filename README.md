@@ -16,7 +16,7 @@ such as macOS's `._` files, and JSON files that are not game entries stay where 
 Run it again after adding games or installing a new version of the core. It shares its hidden folder with
 `uniplexed-NeoMillie-games.py` from the core's zip, so either one can undo the other.
 
-Tested with pupdate 5.10.2.
+Tested with pupdate 5.10.2 and Pocket Sync 7.2.1.
 
 ## Build
 
