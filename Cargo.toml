@@ -1,0 +1,22 @@
+[package]
+name = "neomillie-games-plugin"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Pocket plugin that lists only the NeoMillie games whose files are on the SD card"
+
+[lib]
+name = "plugin"            # the hosts download a release asset named plugin.wasm
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+extism-pdk = "1.3.0"
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

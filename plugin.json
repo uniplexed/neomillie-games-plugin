@@ -1,0 +1,5 @@
+{
+  "name": "NeoMillie Games",
+  "description": "Lists only the NeoMillie (Neo Geo cartridge core) games whose files are on the SD card, and can show every game again.",
+  "allowed_hosts": []
+}
