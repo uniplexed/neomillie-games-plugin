@@ -39,6 +39,7 @@ from fakecard import ALT, COMMON, HIDDEN, LIST, SAVES, entry, write  # noqa: E40
 
 def drive_script(script, card, show_all, stop_after):
     """Runs sd_games.py in this process and leaves with code 99 right after its stop_after-th change."""
+    sys.dont_write_bytecode = True      # leave no __pycache__ beside the script
     spec = importlib.util.spec_from_file_location("sd_games", script)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
