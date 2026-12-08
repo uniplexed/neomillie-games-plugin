@@ -73,6 +73,8 @@ mod card {
         Ok(buf)
     }
 
+    pub fn close_kept() {}
+
     pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
         fs::rename(from, to)
     }
@@ -101,6 +103,17 @@ mod card {
     thread_local! {
         /// Open folders, by path: the ones the host shares, then the ones kept.
         static OPEN: RefCell<Vec<(String, u32)>> = RefCell::new(shared());
+        static SHARED: usize = OPEN.with_borrow(|open| open.len());
+    }
+
+    /// Closes the folders kept open, at the end of a run.
+    pub fn close_kept() {
+        let shared = SHARED.with(|n| *n);
+        OPEN.with_borrow_mut(|open| {
+            for (_, fd) in open.drain(shared.min(open.len())..) {
+                let _ = unsafe { wasi::fd_close(fd) };
+            }
+        });
     }
 
     fn os(e: wasi::Errno) -> io::Error {
@@ -138,6 +151,7 @@ mod card {
     }
 
     pub fn read_names(dir: &Path, keep: bool) -> io::Result<Vec<(String, bool)>> {
+        SHARED.with(|_| ()); // counts the host's folders before one is kept
         let path = text(dir);
         let (base, rel) = from_open(&path)?;
         let follow = wasi::LOOKUPFLAGS_SYMLINK_FOLLOW;
@@ -161,6 +175,9 @@ mod card {
         // a dirent is d_next u64, d_ino u64, d_namlen u32, d_type u8 and padding to 24 bytes, then the name
         while at + 24 <= buf.len() {
             let len = u32::from_le_bytes(buf[at + 16..at + 20].try_into().unwrap()) as usize;
+            if at + 24 + len > buf.len() {
+                break;
+            }
             let name = String::from_utf8_lossy(&buf[at + 24..at + 24 + len]).into_owned();
             if name != "." && name != ".." {
                 v.push((name, buf[at + 20] == wasi::FILETYPE_DIRECTORY.raw()));
@@ -455,15 +472,17 @@ impl Run<'_> {
 /// so a plugin stopped half way leaves each JSON whole, in one folder or the other. Only a card without the core's
 /// list ends the run with an error; anything else odd is a line and the run goes on.
 pub fn sync(sd: &Path, show_all: bool, out: &mut dyn FnMut(&str)) -> io::Result<Summary> {
+    let r = sync_card(sd, show_all, out);
+    card::close_kept(); // a host may keep the plugin loaded: leave no folder of the card open
+    r
+}
+
+fn sync_card(sd: &Path, show_all: bool, out: &mut dyn FnMut(&str)) -> io::Result<Summary> {
     let ng = sd.join("Assets/ng");
     let in_ng = list(&ng).ok().flatten().unwrap_or_default();
-    let Some((core, true)) = in_ng.get(&CORE.to_lowercase()).cloned() else {
-        let msg = format!("{} is not on the card", ng.join(CORE).display());
-        return Err(io::Error::new(io::ErrorKind::NotFound, msg));
-    };
+    let core = in_ng.get(&CORE.to_lowercase()).map_or(CORE, |(name, _)| name);
     let (shown, hidden) = (ng.join(core), sd.join(HIDDEN));
-    let Some(mut list_now) = list_kept(&shown).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", shown.display())))?
-    else {
+    let Some(mut list_now) = list_kept(&shown).ok().flatten() else {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is not on the card", shown.display())));
     };
     // without a folder named common no game has its files; its listing is read when the first game needs it

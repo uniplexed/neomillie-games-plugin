@@ -105,8 +105,10 @@ MUTANTS = {
     "flatten: dot files move too": ("        for n in jsons(&alt) {", "        for n in alt.values().filter(|e| !e.1).map(|e| e.0.clone()).collect::<Vec<_>>() {"),
     "tidy: an empty hidden folder stays": ("        run.remove_if_empty(&hidden, h, &mut Dir::new());\n", "        let _ = h;\n"),
     "tidy: a folder is removed with files in it": ("        if !entries.is_empty() {\n            return;\n        }\n", ""),
-    "core: any card will do": ("let Some((core, true)) = in_ng.get(&CORE.to_lowercase()).cloned() else {",
-                               "let Some((core, _)) = in_ng.get(&CORE.to_lowercase()).cloned().or(Some((CORE.to_string(), true))) else {"),
+    "core: a card without the core is no error": (
+        "    let Some(mut list_now) = list_kept(&shown).ok().flatten() else {",
+        "    let Some(mut list_now) = list_kept(&shown).ok().flatten().or(Some(Dir::new())) else {"),
+    "wasm: the kept folders stay open after a run": ("    card::close_kept(); //", "    //", "menu"),
     "show: only complete games come back": ("        let back = if show_all {\n", "        let back = if false {\n"),
     "restore: every hidden game comes back": ("                Game::Complete => true,\n                Game::Incomplete => {\n                    s.hidden += 1;\n                    false",
                                               "                Game::Complete => true,\n                Game::Incomplete => {\n                    s.hidden += 1;\n                    true"),

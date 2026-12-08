@@ -13,6 +13,18 @@ Each case builds its card once per implementation, runs Hide (or Show), and chec
 last line are the model's (as in the fuzz), every implementation printed the lines the case expects, and the card
 holds what the case says, which checks the model against a person's reading of the rules. A difference the fuzz finds
 becomes a case here, with its seed.
+
+The fuzz found no difference between the four implementations of 0.1.3. Run on 0.1.2 (tests/README.md says how) it
+differs on most seeds, and these are the causes, each held by a case:
+
+  seeds 185, 197   data_path "..": 0.1.2 looked in Assets/ng and hid the game
+                   -> a data path that is not a folder under common stays and is named
+  seeds 189, 194   data_path names a file: the run ended with "Not a directory" and did nothing else
+                   -> the same case
+  seeds 181, 184   a data_path Windows cannot open (a *, a drive letter): the native run ended with os error 123
+                   -> data paths are followed name by name
+  seeds 184, 189   the script of that time crashed reading a folder named like a JSON, and seed 196 deleting one
+                   -> a folder with a JSONs name in the list keeps the JSON
 """
 import pathlib
 import shutil

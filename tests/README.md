@@ -7,7 +7,9 @@ One command builds everything and runs every test:
 It exits non-zero if any step fails or is left out, and its output is the evidence of a run. It needs Windows on an
 NTFS disk (the 1601 dates and the operation counts use Win32 calls), Python 3.11, Rust with the `wasm32-wasip1` target,
 and `tools/sd_games.py` of the NeoMillie repository, found at `../neomillie/build/wt-json/tools/sd_games.py` or
-through the environment variable `SD_GAMES`. The work folder is scratch space. No step touches anything outside it.
+through the environment variable `SD_GAMES`. The work folder is scratch space. The steps write only there and in the
+repository's `target` folders; the pupdate step also starts the pupdate.exe it is given, on a folder inside the work
+folder.
 
 Three things are not in the repository and are given on the command line:
 
@@ -44,13 +46,13 @@ under both hosts as well.
 | `sd_games.py --selftest` | The script's own tests |
 | `fakecard.py selftest` | The card generator gives the same card and the same changes for the same seed |
 | `cases.py` | 25 small cards with the outcome written by hand, on the four implementations: each rule, each odd input, and a folder whose listing is larger than the plugin's first buffer |
-| `menu.py` | `start`'s choices; eleven answers that must return Exit, print nothing and leave the card alone; Hide and Show; under both hosts |
+| `menu.py` | `start`'s choices; eleven answers that must return Exit, print nothing and leave the card alone; Hide and Show; six answers to one instance of the plugin, after which the host must hold no more handles than before; under both hosts |
 | `fuzz.py` | Random cards and random sequences of user changes and runs, on the four implementations against the model |
 | `cut.py` | The run stopped after each change it makes to the card (native and script), then run again |
 | `old_times.py` | Cards whose every entry was last read in 1601, under both hosts, with the times set again before each run |
 | `timing.py` | Cards of 250, 300, 1,000 and 2,000 games under both hosts: the result against the model, the time, and the file system operations per game |
 | `realcard.py` | A copy of a real card: Hide, Show, Hide on the four implementations, and the same by pupdate.exe |
-| `mutants.py` | 44 faults put in `src/lib.rs` one at a time; each must make one of the steps above fail |
+| `mutants.py` | 45 faults put in `src/lib.rs` one at a time; each must make one of the steps above fail, after a copy without a fault has passed them all |
 
 `fakecard.py` builds cards with: games with all, some or none of their files; file names and JSON names that differ
 only in case; `.JSON`; macOS `._` files and other dot files in every folder; broken JSON, JSON that is not an
@@ -74,6 +76,10 @@ card without the core. Its changes between runs: a game's files copied, one remo
 
 `fuzz.py -v` keeps the cards of each seed. A seed that differs is settled (which side is wrong, by the rules at the
 top of `model.py`) and written as a case in `cases.py`.
+
+To see what the tests say of another build, point `PLUGIN_NATIVE` and `PLUGIN_WASM` (and `SD_GAMES`) at it. With
+`--trees-only` the fuzz compares the cards and not the lines, which 0.1.2 worded differently: of seeds 0 to 199, the
+0.1.2 plugin differs from the model on 125 and the script of that time on 108.
 
 ## What is not covered
 

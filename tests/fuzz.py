@@ -8,12 +8,14 @@
 """Differential fuzz: the model, the plugin (native, and in WASM under both hosts) and sd_games.py on random cards.
 
     python tests/fuzz.py <work folder> <first seed> <count> [--steps N] [-j N] [--impls native new old script] [-v]
+                         [--trees-only]
 
 Each seed builds the same card once per implementation (tests/fakecard.py) and takes N steps (default 6). A step may
 change the cards the way a user would (files added or removed, a core zip unzipped, 0.6.1's layout) and then runs Hide
 or Show. Before each run the model reads the card and says what it must become; after it, every implementation's card
 must be that tree (paths, sizes, hashes) and its last line and count of memory cards left must be the model's. Prints
-the seeds that differ, with the first difference, and a total; exits non-zero on any difference.
+the seeds that differ, with the first difference, and a total; exits non-zero on any difference. --trees-only leaves
+the lines out of the comparison, for an older version that worded them differently.
 """
 import concurrent.futures
 import pathlib
@@ -29,6 +31,9 @@ import harness  # noqa: E402
 import model  # noqa: E402
 
 
+TREES_ONLY = False
+
+
 def one_run(cards, show_all, kw=None):
     """Runs every implementation in cards ({impl: card}) and compares each with the model. Returns the first
     difference as text, or None."""
@@ -42,7 +47,7 @@ def one_run(cards, show_all, kw=None):
         got = harness.result(lines)
         if code not in (0, 1) or (code == 1) != (want[0] == "Error"):
             return f"{impl}: exit {code}: {lines[-3:]}"
-        if got != want:
+        if got != want and not TREES_ONLY:
             return f"{impl}: said {got}, the model {want}"
         tree = fakecard.snapshot(card)
         if tree != want_tree:
@@ -52,7 +57,8 @@ def one_run(cards, show_all, kw=None):
 
 
 def one(args):
-    work, seed, steps, impls, keep = args
+    global TREES_ONLY
+    work, seed, steps, impls, keep, TREES_ONLY = args
     base = pathlib.Path(work) / f"s{seed}"
     cards = {i: base / i for i in impls}
     runs = 0
@@ -93,14 +99,14 @@ if __name__ == "__main__":
 
     jobs, steps = int(opt("-j", 12)), int(opt("--steps", 6))
     impls = opt("--impls", list(harness.IMPLS), many=True)
-    keep = "-v" in a
-    a = [x for x in a if x != "-v"]
+    keep, trees_only = "-v" in a, "--trees-only" in a
+    a = [x for x in a if x not in ("-v", "--trees-only")]
     work, first, count = a[0], int(a[1]), int(a[2])
     harness.need(harness.NATIVE, harness.WASM, harness.SCRIPT, *harness.HOSTS.values())
     pathlib.Path(work).mkdir(parents=True, exist_ok=True)
     t0, bad, runs = time.perf_counter(), [], 0
     with concurrent.futures.ProcessPoolExecutor(jobs) as ex:
-        for seed, err, n in ex.map(one, [(work, s, steps, impls, keep) for s in range(first, first + count)], chunksize=2):
+        for seed, err, n in ex.map(one, [(work, s, steps, impls, keep, trees_only) for s in range(first, first + count)], chunksize=2):
             runs += n
             if err:
                 bad.append(seed)

@@ -20,8 +20,9 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
-NATIVE = REPO / f"target/release/examples/sync{EXE}"
-WASM = REPO / "target/wasm32-wasip1/release/plugin.wasm"
+# PLUGIN_NATIVE and PLUGIN_WASM put another build under test, such as 0.1.2's, to see what the tests say of it
+NATIVE = pathlib.Path(os.environ.get("PLUGIN_NATIVE", REPO / f"target/release/examples/sync{EXE}"))
+WASM = pathlib.Path(os.environ.get("PLUGIN_WASM", REPO / "target/wasm32-wasip1/release/plugin.wasm"))
 _HOSTS = pathlib.Path(os.environ.get("PLUGIN_TEST_HOSTS", HERE))    # mutants.py runs copies of the tests with these
 HOSTS = {"new": _HOSTS / f"host-new/target/release/host-new{EXE}",
          "old": _HOSTS / f"host-old/target/release/host-old{EXE}"}
