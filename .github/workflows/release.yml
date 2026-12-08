@@ -1,23 +1,34 @@
-name: Add to release
+name: Release
 
+# Builds first and publishes last: the release is created with plugin.wasm and plugin.json already attached, so a
+# build or a test that fails leaves no release behind. (Until 0.1.2 this ran when a release was published and added
+# the files afterwards: a failed build left a public release that the hosts could not install.)
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, as in Cargo.toml (digits only, for example 0.1.3)"
+        required: true
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: The version asked for is the one in Cargo.toml
+        run: grep -qx 'version = "${{ inputs.version }}"' Cargo.toml
       - run: rustup target add wasm32-wasip1
-      - run: cargo test
+      - run: cargo test --release
       - run: cargo build --target wasm32-wasip1 --release
-      - name: Add WASM and JSON to the release
-        run: |
-          gh release upload ${{ github.event.release.tag_name }} target/wasm32-wasip1/release/plugin.wasm --clobber
-          gh release upload ${{ github.event.release.tag_name }} plugin.json --clobber
+      - name: The module imports no call that returns file times
+        run: python3 tests/wasm_imports.py target/wasm32-wasip1/release/plugin.wasm
+      - name: Publish the release with its files
+        # the hosts read the plugin's version from the release title
+        run: >
+          gh release create "v${{ inputs.version }}" --target "${{ github.sha }}" --title "v${{ inputs.version }}"
+          --generate-notes target/wasm32-wasip1/release/plugin.wasm plugin.json
         env:
           GITHUB_TOKEN: ${{ github.token }}
