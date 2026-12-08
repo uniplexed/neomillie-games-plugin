@@ -118,6 +118,9 @@ def sweep(impl, source, work, show_all, label):
     shutil.copytree(source, card)
     before_json, before_saves = jsons(card), saves(card)
     code, total, out = run(impl, card, show_all)
+    if code == 1 and "Error:" in out:       # a card without the core: nothing to cut, and nothing may change
+        same = fakecard.snapshot(card) == fakecard.snapshot(source)
+        return 0, [] if same else [f"{label}: a run that ended with an error changed the card"]
     if code != 0 or total is None:
         return 0, [f"{label}: the whole run failed: {out}"]
     final = fakecard.snapshot(card)
