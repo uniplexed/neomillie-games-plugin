@@ -91,9 +91,32 @@ fn flatten(base: &Path) -> io::Result<()> {
     remove_if_empty(&base.join(ALT))
 }
 
-/// (shown, hidden) game counts after moving each JSON to where it belongs. Every move is one rename, so a plugin
-/// stopped half way leaves each JSON whole, in one folder or the other.
-pub fn sync(sd: &Path, show_all: bool) -> io::Result<(usize, usize)> {
+/// What a run found, for its last line.
+#[derive(Debug, Default, PartialEq)]
+pub struct Summary {
+    pub shown: usize,
+    pub hidden: usize,
+    pub other: usize,
+    pub problems: usize,
+}
+
+/// The last line a run prints.
+pub fn summary_line(_show_all: bool, s: &Summary) -> String {
+    format!("{} games in the list, {} hidden in {HIDDEN}", s.shown, s.hidden)
+}
+
+pub const HIDE: &str = "Hide games that are not on the card";
+pub const SHOW_ALL: &str = "Show every game";
+pub const EXIT: &str = "Exit";
+
+/// What an answer from the host asks for: Some(show_all) to run, None to leave the card alone.
+pub fn action(name: &str, value: &str) -> Option<bool> {
+    (name == "menu" && value != EXIT).then_some(value == SHOW_ALL)
+}
+
+/// Moves each JSON to where it belongs and says what it did through out, one line per call. Every move is one rename,
+/// so a plugin stopped half way leaves each JSON whole, in one folder or the other.
+pub fn sync(sd: &Path, show_all: bool, _out: &mut dyn FnMut(&str)) -> io::Result<Summary> {
     let shown = sd.join("Assets/ng").join(CORE);
     let hidden = sd.join(HIDDEN);
     if !names(&sd.join("Assets/ng"))?.contains(&CORE.to_lowercase()) {
@@ -129,7 +152,7 @@ pub fn sync(sd: &Path, show_all: bool) -> io::Result<(usize, usize)> {
         }
     }
     remove_if_empty(&hidden)?;
-    Ok((jsons(&shown)?.len(), jsons(&hidden)?.len()))
+    Ok(Summary { shown: jsons(&shown)?.len(), hidden: jsons(&hidden)?.len(), ..Default::default() })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -137,10 +160,6 @@ mod plugin {
     use super::*;
     use extism_pdk::*;
     use serde::{Deserialize, Serialize};
-
-    const HIDE: &str = "Hide games that are not on the card";
-    const SHOW_ALL: &str = "Show every game";
-    const EXIT: &str = "Exit";
 
     #[derive(Serialize, ToBytes)]
     #[encoding(Json)]
@@ -179,10 +198,10 @@ mod plugin {
     #[plugin_fn]
     pub fn handle_response(input: HostMessage) -> FnResult<PluginMessage> {
         if let HostMessage::Answer { name, value } = input {
-            if name == "menu" && value != EXIT {
+            if let Some(show_all) = action(&name, &value) {
                 println("Checking the games on the card...");
-                match sync(Path::new("pocket"), value == SHOW_ALL) {
-                    Ok((shown, hidden)) => println(&format!("{shown} games in the list, {hidden} hidden in {HIDDEN}")),
+                match sync(Path::new("pocket"), show_all, &mut |l| println(l)) {
+                    Ok(s) => println(&summary_line(show_all, &s)),
                     Err(e) => println(&format!("Error: {e}")),
                 }
             }
@@ -203,6 +222,25 @@ mod tests {
         fs::write(d.join(format!("{title}.json")), inst.to_string()).unwrap();
     }
 
+    fn run(sd: &Path, show_all: bool) -> (Summary, Vec<String>) {
+        let mut lines = vec![];
+        let s = sync(sd, show_all, &mut |l| lines.push(l.to_string())).unwrap();
+        (s, lines)
+    }
+
+    fn counts(sd: &Path, show_all: bool) -> (usize, usize) {
+        let s = run(sd, show_all).0;
+        (s.shown, s.hidden)
+    }
+
+    fn card(name: &str) -> std::path::PathBuf {
+        let t = std::env::temp_dir().join(format!("neomillie-plugin-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        fs::create_dir_all(t.join("Assets/ng").join(CORE)).unwrap();
+        fs::create_dir_all(t.join("Assets/ng/common")).unwrap();
+        t
+    }
+
     // Same cases as sd_games.py's selftest.
     #[test]
     fn sync_moves_games() {
@@ -217,15 +255,15 @@ mod tests {
         game(&t, "Game A", "a", &["prom", "srom"], "");
         game(&t, "Game B", "b", &["prom"], "");
         game(&t, "Game C", "a", &["prom", "prom1"], ""); // folder there, one file missing
-        assert_eq!(sync(&t, false).unwrap(), (1, 2));
+        assert_eq!(counts(&t, false), (1, 2));
         assert_eq!(jsons(&hidden).unwrap(), ["Game B.json", "Game C.json"]);
-        assert_eq!(sync(&t, false).unwrap(), (1, 2)); // nothing to do the second time
+        assert_eq!(counts(&t, false), (1, 2)); // nothing to do the second time
         fs::write(common.join("a/prom1"), b"x").unwrap();
-        assert_eq!(sync(&t, false).unwrap(), (2, 1)); // a game added to the card comes back
+        assert_eq!(counts(&t, false), (2, 1)); // a game added to the card comes back
         game(&t, "Game B", "b", &["prom"], ""); // a new zip unzipped over the card
-        assert_eq!(sync(&t, false).unwrap(), (2, 1));
+        assert_eq!(counts(&t, false), (2, 1));
         assert!(hidden.join("Game B.json").exists());
-        assert_eq!(sync(&t, true).unwrap(), (3, 0));
+        assert_eq!(counts(&t, true), (3, 0));
         assert!(!hidden.exists());
         // 0.6.1 layout: clones in _alternatives, one of them also at the top from a newer zip
         game(&t, "Game D", "d", &["prom"], "");
@@ -237,7 +275,7 @@ mod tests {
         fs::write(saves.join(ALT).join("Game E.sav"), b"card").unwrap();
         fs::write(saves.join(ALT).join("Game D.sav"), b"alt").unwrap();
         fs::write(saves.join("Game D.sav"), b"top").unwrap(); // name taken: both cards stay
-        assert_eq!(sync(&t, false).unwrap(), (3, 2)); // A, C, E shown; B and D hidden
+        assert_eq!(counts(&t, false), (3, 2)); // A, C, E shown; B and D hidden
         assert!(!shown.join(ALT).exists() && !hidden.join(ALT).exists());
         assert!(hidden.join("Game D.json").exists() && hidden.join("Game B.json").exists());
         assert_eq!(fs::read(saves.join("Game E.sav")).unwrap(), b"card");
@@ -245,7 +283,7 @@ mod tests {
         assert_eq!(fs::read(saves.join(ALT).join("Game D.sav")).unwrap(), b"alt");
         fs::create_dir_all(common.join("d")).unwrap();
         fs::write(common.join("d/prom"), b"x").unwrap();
-        assert_eq!(sync(&t, false).unwrap(), (4, 1));
+        assert_eq!(counts(&t, false), (4, 1));
         fs::remove_dir_all(&t).unwrap();
     }
 
@@ -263,11 +301,11 @@ mod tests {
         fs::write(shown.join("Broken.json"), b"{ not json").unwrap();
         fs::write(shown.join("Other.json"), br#"{"core": {}}"#).unwrap();
         fs::write(shown.join("Upper.JSON"), br#"{"instance": {"data_path": "z", "data_slots": [{"filename": "p"}]}}"#).unwrap();
-        assert_eq!(sync(&t, false).unwrap(), (3, 2)); // A, Broken, Other shown; B, Upper hidden
+        assert_eq!(counts(&t, false), (3, 2)); // A, Broken, Other shown; B, Upper hidden
         for n in ["._Game B.json", "Broken.json", "Other.json", "Game A.json"] {
             assert!(shown.join(n).exists(), "{n}");
         }
-        assert_eq!(sync(&t, true).unwrap(), (5, 0));
+        assert_eq!(counts(&t, true), (5, 0));
         fs::remove_dir_all(&t).unwrap();
     }
 }

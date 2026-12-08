@@ -1,0 +1,12 @@
+[package]
+name = "host-old"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+extism = "=1.13.0"
+
+[[bin]]
+name = "host-old"
+path = "../host-new/src/main.rs"

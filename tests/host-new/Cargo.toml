@@ -1,0 +1,8 @@
+[package]
+name = "host-new"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+extism = "=1.41.0"
