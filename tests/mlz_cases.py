@@ -9,6 +9,7 @@
 
     python tests/mlz_cases.py <work folder> [--wasm new|old]
 """
+import json
 import pathlib
 import struct
 import sys
@@ -180,6 +181,72 @@ def left_alone(work, run):
     check(f"{LIST}/rotten.mlz" not in s and not [k for k in s if k.endswith((".part", ".job"))], "left alone: nothing is left of the rotten zip")
 
 
+def never_lost(work, run):
+    """Replace deletes originals: each case here is one where it must not, or must not take the name."""
+    _, F = ml.oracle()
+    other = lambda files, title: F.mlz_bytes(F.from_files(files), 0, title, {})   # the game's regions, no settings
+
+    # an .mlz that is there with the right regions and the wrong settings, beside each kind of source
+    card = ml.fresh(work / "wrong-settings")
+    ml.put_core(card)
+    ml.put_folder(card, "kof99", darksoft(1))
+    ml.put_json(card, KOF, "kof99")
+    ml.write(card, f"{LIST}/{KOF}.mlz", other(darksoft(1), KOF))
+    ml.put_zip(card, "mslug3", darksoft(2))
+    ml.put_json(card, "Zipped", "mslug3")
+    ml.write(card, f"{LIST}/Zipped.mlz", other(darksoft(2), "Zipped"))
+    neo(F, card, "garou", F.from_files(darksoft(3)))                         # a .neo without the block
+    ml.write(card, f"{LIST}/garou.mlz", other(darksoft(3), "garou"))
+    init = ml.snapshot(card)
+    code, lines, ch = run(card, "replace")
+    check(code == 0 and ml.totals(lines) == (0, 0, 3), f"wrong settings: three problems ({ml.totals(lines)})")
+    check(ml.snapshot(card) == init and ch == 0, "wrong settings: every source, JSON and .mlz is as it was")
+
+    # a .neo keeps its file's name, known set or not: its memory card is named after it
+    card = ml.fresh(work / "neo-name")
+    ml.put_core(card)
+    neo(F, card, "kof99", F.from_files(darksoft(4)))
+    ml.write(card, f"{SAVES}/kof99.sav", b"a memory card")
+    code, lines, _ = run(card, "replace")
+    s = ml.snapshot(card)
+    check(code == 0 and f"{LIST}/kof99.mlz" in s and f"{LIST}/{KOF}.mlz" not in s and f"{LIST}/kof99.neo" not in s,
+          f"neo: kof99.neo becomes kof99.mlz ({sorted(k for k in s if k.endswith('.mlz'))})")
+
+    # a zip entry that does not match its CRC-32, in a region copied raw (S)
+    card = ml.fresh(work / "rotten-raw")
+    ml.put_core(card)
+    files = darksoft(5)
+    ml.put_zip(card, "rotraw", files, zipfile.ZIP_STORED)
+    z = bytearray((card / COMMON / "rotraw.zip").read_bytes())
+    z[z.index(files["srom"]) + 50] ^= 1
+    (card / COMMON / "rotraw.zip").write_bytes(z)
+    init = ml.snapshot(card)
+    code, lines, _ = run(card, "replace")
+    check(code == 0 and ml.totals(lines) == (0, 0, 1) and any("CRC-32" in l for l in lines),
+          f"rotten raw region: a problem that names the CRC-32 ({ml.totals(lines)})")
+    check(ml.snapshot(card) == init, "rotten raw region: the zip stays and nothing is left")
+
+    # a zip that holds more than the game, and a folder that lacks files its JSON loads
+    card = ml.fresh(work / "kept")
+    ml.put_core(card)
+    ml.put_zip(card, "extra", dict(darksoft(6), **{"readme.txt": b"notes"}))
+    ml.put_json(card, "Extra", "extra")
+    ml.put_folder(card, "half", {"prom": ml.text(5000, 7), "crom0": ml.noise(3000, 7)})
+    ml.write(card, f"{LIST}/Half.json", json.dumps({"instance": {"data_path": "half", "data_slots": [
+        {"id": i, "filename": n} for i, n in enumerate(("prom", "srom", "m1rom", "vroma0", "crom0"))]}}))
+    ml.put_zip(card, "halfzip", {"prom": ml.text(5000, 8), "crom0": ml.noise(3000, 8)})
+    ml.write(card, f"{LIST}/Halfzip.json", (card / LIST / "Half.json").read_bytes().replace(b'"half"', b'"halfzip"'))
+    init = ml.snapshot(card)
+    for label, mode, expect in (("kept", "replace", (3, 0, 0)), ("kept again", "replace", (0, 3, 0))):
+        code, lines, _ = run(card, mode)
+        s = ml.snapshot(card)
+        check(code == 0 and ml.totals(lines) == expect, f"{label}: {ml.totals(lines)}")
+        check(all(s.get(k) == v for k, v in init.items()), f"{label}: the zips, the folder and the JSONs are as they were")
+        check(all(f"{LIST}/{n}.mlz" in s for n in ("Extra", "Half", "Halfzip")), f"{label}: each has its .mlz")
+        for need in ("readme.txt", "Half.json loads srom", "Halfzip.json loads srom", "the originals and the JSON stay"):
+            check(any(need in l for l in lines), f"{label}: a line says {need!r}")
+
+
 def settings_in_the_header(work, run):
     """The settings of a set in the game list, read from the file itself."""
     card = ml.fresh(work / "settings")
@@ -201,5 +268,6 @@ if __name__ == "__main__":
     against_cartconv(work, run)
     left_alone(work, run)
     settings_in_the_header(work, run)
+    never_lost(work, run)
     print("mlz cases: all ok" if not ml.FAILED else f"mlz cases: {len(ml.FAILED)} FAILED")
     sys.exit(1 if ml.FAILED else 0)

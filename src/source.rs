@@ -70,7 +70,7 @@ impl Piece {
     }
 }
 
-/// A zip entry's bytes, failing at the end when their count or their CRC-32 is not the zip's.
+/// A zip entry's bytes, failing with the last of them when their count or their CRC-32 is not the zip's.
 struct Checked {
     inner: Box<dyn Read>,
     crc: flate2::Crc,
@@ -84,7 +84,8 @@ impl Read for Checked {
         let n = self.inner.read(buf)?;
         self.crc.update(&buf[..n]);
         self.seen += n as u64;
-        if self.seen > self.size || (n == 0 && !buf.is_empty() && (self.seen != self.size || self.crc.sum() != self.want)) {
+        // the CRC is checked with the last byte, not only at the end: a reader that takes exactly the size never gets there
+        if self.seen > self.size || (self.seen == self.size && self.crc.sum() != self.want) || (n == 0 && !buf.is_empty() && self.seen != self.size) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "a zip entry does not match its size or its CRC-32"));
         }
         Ok(n)
@@ -299,6 +300,10 @@ pub fn zip_game(path: &Path, set: &str, entries: &[(String, ZipEntry)]) -> Resul
             if hits.next().is_some() {
                 return Err(format!("{n} is in the zip twice"));
             }
+            // an empty region is never read, so what the directory says of an empty entry is checked here
+            if entry.size == 0 && entry.crc != 0 {
+                return Err(format!("{n} does not match its size or its CRC-32"));
+            }
             regions[region].push(Piece::Zip { path: path.to_path_buf(), entry: entry.clone() });
         }
     }
@@ -336,4 +341,19 @@ pub fn neo_game(path: &Path, set: &str) -> Result<Game, String> {
     }
     let ngh = u32::from_le_bytes(head[40..44].try_into().unwrap());
     finish(Game { set: set.into(), regions, swap_c: true, have, ngh, name: head[44..77].to_vec() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_crc_fails_the_read_that_takes_the_last_byte() {
+        let mut ok = flate2::Crc::new();
+        ok.update(b"abcd");
+        let checked = |want| Checked { inner: Box::new(&b"abcd"[..]), crc: flate2::Crc::new(), want, size: 4, seen: 0 };
+        let mut buf = [0u8; 4];
+        assert!(checked(ok.sum()).read_exact(&mut buf).is_ok());
+        assert!(checked(ok.sum() ^ 1).read_exact(&mut buf).is_err());
+    }
 }

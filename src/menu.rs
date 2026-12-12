@@ -66,8 +66,8 @@ pub fn choices(plan: &Plan) -> Vec<String> {
     // while a game is written it claims its full size, more than it ends up taking
     let spare = plan.jobs.iter().filter(|j| !j.exists).map(|j| j.raw - estimate(j.raw)).max().unwrap_or(0);
     let keep: u64 = plan.jobs.iter().map(after).sum::<u64>() + spare;
-    // a game whose files another JSON names keeps them
-    let going = || plan.jobs.iter().filter(|j| j.shared.is_none());
+    // a game that Replace leaves where it is frees nothing
+    let going = || plan.jobs.iter().filter(|j| j.keep.is_none());
     let (out, orig): (u64, u64) = (going().map(after).sum(), going().map(|j| j.orig_bytes).sum());
     let change = if orig >= out { format!("frees about {}", size(orig - out)) } else { format!("needs about {} more", size(out - orig)) };
     vec![

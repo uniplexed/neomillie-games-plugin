@@ -469,8 +469,8 @@ pub struct Job {
     pub name: String,
     /// The JSON file of that name, in the list or in the hidden folder.
     pub json: Option<String>,
-    /// Another JSON that names the same files: the originals stay, so it still has them.
-    pub shared: Option<String>,
+    /// Why Replace leaves the originals and the JSON where they are, when it has to.
+    pub keep: Option<String>,
     /// The files that go in Replace, below the card's root, and the folder that goes with them when it is empty.
     pub originals: Vec<String>,
     pub folder: Option<String>,
@@ -504,9 +504,12 @@ fn folder_of(data_path: &str) -> Option<String> {
     parts.next().is_none().then(|| one.to_lowercase())
 }
 
+/// A JSON and the files it loads, none when it is not an entry that Hide would judge.
+type Named = (String, Vec<String>);
+
 /// {folder (lower case): the JSON files that name it}, the list's first: a game's name is its JSON's.
-fn json_names(card: &Card, list: &[(String, bool)], hidden: &[(String, bool)]) -> BTreeMap<String, Vec<String>> {
-    let mut found: BTreeMap<String, Vec<(bool, String)>> = BTreeMap::new();
+fn json_names(card: &Card, list: &[(String, bool)], hidden: &[(String, bool)]) -> BTreeMap<String, Vec<Named>> {
+    let mut found: BTreeMap<String, Vec<(bool, Named)>> = BTreeMap::new();
     let mut seen = vec![];
     for (hid, dir, entries) in [(false, LIST, list), (true, HIDDEN, hidden)] {
         let mut names: Vec<&String> = entries.iter().filter(|(n, d)| !d && !n.starts_with('.') && has_ext(n, "json")).map(|(n, _)| n).collect();
@@ -519,17 +522,36 @@ fn json_names(card: &Card, list: &[(String, bool)], hidden: &[(String, bool)]) -
             let Ok(buf) = card.read(&join(dir, n), MAX_JSON + 1) else { continue };
             let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf) else { continue };
             if let Some(key) = v["instance"]["data_path"].as_str().and_then(folder_of) {
-                found.entry(key).or_default().push((hid, n.clone()));
+                let slots = v["instance"]["data_slots"].as_array();
+                let files = slots.and_then(|s| s.iter().map(|x| x["filename"].as_str().map(String::from)).collect()).unwrap_or_default();
+                found.entry(key).or_default().push((hid, (n.clone(), files)));
             }
         }
     }
     found
         .into_iter()
         .map(|(k, mut v)| {
-            v.sort_by_key(|(h, n)| (*h, n.to_lowercase()));
+            v.sort_by_key(|(h, n)| (*h, n.0.to_lowercase()));
             (k, v.into_iter().map(|(_, n)| n).collect())
         })
         .collect()
+}
+
+/// Why the originals of a folder or a zip stay in Replace: what is there is not only, or not all of, this one game.
+/// `files` are the folder's files or the zip's entries, without their folders.
+fn keep_reason(kind: Kind, names: &[Named], files: &[&str]) -> Option<String> {
+    if let Some((other, _)) = names.get(1) {
+        return Some(format!("{other} names the same files too"));
+    }
+    // Hide's rule: a game is incomplete when a file its JSON loads is not there
+    if let Some((json, loads)) = names.first() {
+        if let Some(missing) = loads.iter().find(|l| !files.iter().any(|f| f.to_lowercase() == l.to_lowercase())) {
+            return Some(format!("{json} loads {missing}, which is not there"));
+        }
+    }
+    // a zip goes whole, so it must hold nothing but the game
+    let other = files.iter().find(|f| !is_known(f)).filter(|_| kind == Kind::Zip)?;
+    Some(format!("the zip holds more than the game's files ({other})"))
 }
 
 fn is_known(file: &str) -> bool {
@@ -546,21 +568,23 @@ pub fn plan(card: &Card) -> Plan {
     common.sort_by_key(|(n, _)| n.to_lowercase());
     let mut found: Vec<Job> = vec![];
     // what a game found in common or in the list becomes: a job, or a line that says why not
-    let mut add = |plan: &mut Plan, kind: Kind, rel: String, shown: String, set: String, game: Result<Game, String>, originals: Vec<String>, folder: Option<String>| {
+    let mut add = |plan: &mut Plan, kind: Kind, rel: String, shown: String, set: String, game: Result<Game, String>, files: &[&str], originals: Vec<String>, folder: Option<String>| {
         let game = match game {
             Ok(g) => g,
             Err(why) => return plan.cannot.push((shown, why)),
         };
         let names = (kind != Kind::Neo).then(|| jsons.get(&set.to_lowercase())).flatten();
-        let json = names.and_then(|v| v.first().cloned());
+        let json = names.and_then(|v| v.first().map(|n| n.0.clone()));
         let from_json = json.as_deref().map(|j| stem_of(j).to_string()).filter(|n| !n.is_empty());
-        let name = match from_json.map_or_else(|| settings::default_name(&set), Ok) {
+        // a .neo is listed by its file's name, and its memory card is named after that
+        let own = (kind == Kind::Neo).then(|| set.clone()).or(from_json);
+        let name = match own.map_or_else(|| settings::default_name(&set), Ok) {
             Ok(n) => n,
             Err(why) => return plan.cannot.push((shown, why)),
         };
         let orig_bytes = originals.iter().map(|f| card.len(f).unwrap_or(0)).sum();
-        let shared = names.and_then(|v| v.get(1).cloned());
-        found.push(Job { kind, rel, set, name, json, shared, originals, folder, raw: game.total(), orig_bytes, exists: false });
+        let keep = keep_reason(kind, names.map_or(&[][..], |v| &v[..]), files);
+        found.push(Job { kind, rel, set, name, json, keep, originals, folder, raw: game.total(), orig_bytes, exists: false });
     };
     for (name, is_dir) in &common {
         if name.starts_with('.') {
@@ -574,7 +598,8 @@ pub fn plan(card: &Card) -> Plan {
             }
             let game = source::folder_game(&card.path(&rel), name, &files);
             let originals = files.iter().filter(|(f, d)| !d && is_known(f)).map(|(f, _)| join(&rel, f)).collect();
-            add(&mut plan, Kind::Folder, rel.clone(), name.clone(), name.clone(), game, originals, Some(rel));
+            let inside: Vec<&str> = files.iter().filter(|(_, d)| !d).map(|(f, _)| f.as_str()).collect();
+            add(&mut plan, Kind::Folder, rel.clone(), name.clone(), name.clone(), game, &inside, originals, Some(rel));
         } else if has_ext(name, "zip") {
             let path = card.path(&rel);
             let set = stem_of(name).to_string();
@@ -583,7 +608,8 @@ pub fn plan(card: &Card) -> Plan {
                 Ok(entries) => {
                     if entries.iter().any(|(e, _)| is_known(e.rsplit('/').next().unwrap_or(e))) {
                         let game = source::zip_game(&path, &set, &entries);
-                        add(&mut plan, Kind::Zip, rel.clone(), name.clone(), set, game, vec![rel], None);
+                        let inside: Vec<&str> = entries.iter().map(|(e, _)| e.rsplit('/').next().unwrap_or(e)).collect();
+                        add(&mut plan, Kind::Zip, rel.clone(), name.clone(), set, game, &inside, vec![rel], None);
                     }
                 }
             }
@@ -595,7 +621,7 @@ pub fn plan(card: &Card) -> Plan {
         let rel = join(LIST, n);
         let set = stem_of(n).to_string();
         let game = source::neo_game(&card.path(&rel), &set);
-        add(&mut plan, Kind::Neo, rel.clone(), n.clone(), set, game, vec![rel], None);
+        add(&mut plan, Kind::Neo, rel.clone(), n.clone(), set, game, &[], vec![rel], None);
     }
     // Two games with one name: the first is done, the second is named. A new file that is there already.
     let mut seen: Vec<(String, String)> = vec![];
@@ -952,7 +978,7 @@ fn remove_part(card: &Card, out: &str) {
 
 fn run_job(card: &Card, job: &Job, originals: Originals) -> Outcome {
     let out = join(LIST, &format!("{}.mlz", job.name));
-    let mode = if job.shared.is_some() { Originals::Keep } else { originals };
+    let mode = if job.keep.is_some() { Originals::Keep } else { originals };
     let game = match load(card, job) {
         Ok(g) => g,
         Err(e) => return Outcome::Problem(e),
@@ -975,7 +1001,12 @@ fn run_job(card: &Card, job: &Job, originals: Originals) -> Outcome {
         }
         remove_part(card, &out); // a .part a journal could not account for must not replace the file that is checked
         // Replace: the file that is there has to be this game before the originals go
-        return match verify(card, &out, &game, game.have.as_ref()) {
+        // with the settings this plugin would write: a file without them is not one to delete the originals for
+        let must = match settings_of(&game) {
+            Ok(s) => s,
+            Err(why) => return Outcome::Problem(why),
+        };
+        return match verify(card, &out, &game, Some(&must)) {
             Ok(()) => commit(card.len(&out).unwrap_or(0)),
             Err(why) => Outcome::Problem(format!("{}.mlz is there but is not this game ({why}): the originals stay", job.name)),
         };
@@ -1031,8 +1062,8 @@ pub fn run(card: &Card, plan: &Plan, originals: Originals, report: &mut dyn Repo
                 report.line(&format!("  problem: {why}"));
             }
         }
-        if let (Some(other), Originals::Replace) = (&job.shared, originals) {
-            report.line(&format!("  {other} names the same files too: the originals and the JSON stay"));
+        if let (Some(why), Originals::Replace) = (&job.keep, originals) {
+            report.line(&format!("  {why}: the originals and the JSON stay"));
         }
     }
     t

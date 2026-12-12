@@ -47,6 +47,7 @@ is a fixed estimate of 5/12 of the size; the line each game ends with has the re
 
 Each file is `Assets/ng/uniplexed.NeoMillie/<name>.mlz`, where the name is that of the game's JSON, so its memory card in
 `Saves/ng/uniplexed.NeoMillie/` stays the same one. A set without a JSON is named as NeoMillie's converter names it.
+A `.neo` keeps its own file name.
 The shared BIOS files are not touched.
 
 What stays as it is, with a line that says so:
@@ -55,6 +56,8 @@ What stays as it is, with a line that says so:
 - An `.mlz` that is there already. With Replace it is compared with the game's files first, and they stay if it is not
   the same game.
 - The files and the JSON of a folder that two JSONs name. The `.mlz` is still written.
+- With Replace, the files and the JSON of a game that lacks a file its JSON loads, and a zip that holds anything besides
+  the game's files. The `.mlz` is still written.
 - A game that does not fit on the card. Nothing is deleted to make room. Writing a game asks for its full size plus
   256 MB, more than the file ends up taking.
 

@@ -89,12 +89,12 @@ The oracle is `tools/cartconv`. The games are bytes made by the tests, never a R
 | Step | What it covers |
 |---|---|
 | `gen_games.py` | `src/games.rs` is the game list of `cartconv` (`--write` regenerates it) |
-| `mlz_cases.py` | Darksoft folders, zips (deflate and stored), `.neo` with and without settings, `prom1`, V2, an accented name, each against what `cartconv` writes: header, settings block, decoded regions and which regions are compressed; Keep, Replace, Keep then Replace; duplicate names, a broken and a corrupt zip, an `.mlz` of another game, a folder two JSONs name. Native and both hosts |
+| `mlz_cases.py` | Darksoft folders, zips (deflate and stored), `.neo` with and without settings, `prom1`, V2, an accented name, each against what `cartconv` writes: header, settings block, decoded regions and which regions are compressed; Keep, Replace, Keep then Replace; duplicate names, a broken and a corrupt zip, an `.mlz` of another game, a folder two JSONs name; what Replace must not delete or rename: an `.mlz` with other settings, a `.neo` of a known set, a corrupt raw zip entry, a zip with other files, an incomplete game. Native and both hosts |
 | `mlz_room.py` | A full card, a write that fails halfway, a byte stored wrong before and after the read back, a file the file system cannot take; the next game goes on. Native and both hosts |
 | `mlz_cuts.py` | The run stopped after each change to the card, for Keep, Replace and Keep then Replace, then run again twice; the second run is stopped too. Natively at every change, in the hosts with `--quick` (every third of the second run). And the games removed after a stop |
 | `mlz_menu.py` | What `start` offers for each core version, the two questions, answers that must change nothing; both hosts |
 | `mlz_big.py` | A 100 MB game, one that compresses and one of noise, natively and in both hosts: seconds and peak memory |
-| `mlz_mutants.py` | Faults put in `src/compress.rs` one at a time; each must make one of the steps above fail |
+| `mlz_mutants.py` | Faults put in `src/compress.rs` and `src/source.rs` one at a time; each must make one of the steps above fail |
 
 The native build for these is `examples/compress.rs`. The test settings (stop after the nth change, card size, largest
 file, failing and corrupting writes) reach the module as configuration of the test hosts; the real hosts give none.

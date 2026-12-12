@@ -5,7 +5,7 @@
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 
-"""Mutation checks for compressing: each one breaks a rule of src/compress.rs in a copy of the source, builds that into
+"""Mutation checks for compressing: each one breaks a rule of src/compress.rs (or of the file it names) in a copy of the source, builds that into
 its own target folder, and runs the tests that must notice. A mutant that survives is a hole in the tests. The first
 four are the ones the specification names.
 
@@ -41,13 +41,23 @@ MUTANTS = {
     "the new file is not compared with the game": (CHECK,
         "    if let Err(why) = Ok::<(), String>(()) {", ROOM),
     "an .mlz that is there is not checked": (
-        "match verify(card, &out, &game, game.have.as_ref()) {", "match Ok::<(), String>(()) {", CASES),
+        "match verify(card, &out, &game, Some(&must)) {", "match Ok::<(), String>(()) {", CASES),
+    "an .mlz that is there is taken with any settings": (
+        "match verify(card, &out, &game, Some(&must)) {", "match verify(card, &out, &game, game.have.as_ref()) {", CASES),
+    "a .neo takes the game list's title": (
+        "let own = (kind == Kind::Neo).then(|| set.clone()).or(from_json);", "let own = from_json;", CASES),
+    "a zip entry's CRC-32 is checked only at its end": (
+        "|| (self.seen == self.size && self.crc.sum() != self.want) || (n == 0 && !buf.is_empty() && self.seen != self.size)",
+        "|| (n == 0 && !buf.is_empty() && (self.seen != self.size || self.crc.sum() != self.want))", CASES, "src/source.rs"),
+    "a zip with other things in it is deleted": (".filter(|_| kind == Kind::Zip)?;", ".filter(|_| false)?;", CASES),
+    "an incomplete game's source is deleted": (
+        "if let Some((json, loads)) = names.first() {", "if let Some((json, loads)) = names.first().filter(|_| false) {", CASES),
     "the journal is written after the originals go": (
         "        if let Err(e) = card.write_small(&journal.file(), journal.to_text().as_bytes()) {",
         "        for f in &journal.originals {\n            let _ = card.remove_file(f);\n        }\n"
         "        if let Err(e) = card.write_small(&journal.file(), journal.to_text().as_bytes()) {", REPLACE_CUTS),
     "a file another JSON names is deleted": (
-        "let mode = if job.shared.is_some() { Originals::Keep } else { originals };", "let mode = originals;", CASES),
+        "if let Some((other, _)) = names.get(1) {", "if let Some((other, _)) = names.get(1).filter(|_| false) {", CASES),
     ".part files with no journal are kept": (
         "&& card.remove_file(&join(LIST, &n)).is_ok() {", "&& false && card.remove_file(&join(LIST, &n)).is_ok() {",
         ("mlz_cuts.py", ["--only", "strays"])),
@@ -63,13 +73,15 @@ def main():
     src = work / "mut-src"
     survivors = []
     for name, (old, new, *tests) in {"none": (None, None, CASES, ROOM, REPLACE_CUTS), **MUTANTS}.items():
+        # a mutant of another file than src/compress.rs names it last
+        where = tests.pop() if isinstance(tests[-1], str) else "src/compress.rs"
         shutil.rmtree(src, ignore_errors=True)
         shutil.copytree(REPO, src, ignore=shutil.ignore_patterns("target", ".git", "__pycache__", "tests"))
-        rel = src / "src/compress.rs"
+        rel = src / where
         text = rel.read_text(encoding="utf-8")
         if old is not None:
             if old not in text:
-                print(f"FAIL  {name}: the text to mutate is not in src/compress.rs")
+                print(f"FAIL  {name}: the text to mutate is not in {where}")
                 survivors.append(name)
                 continue
             text = text.replace(old, new, 1)
