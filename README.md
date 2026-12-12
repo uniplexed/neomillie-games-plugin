@@ -2,7 +2,8 @@
 
 A [Pocket plugin](https://github.com/openfpga-library/pocket-plugin) for the NeoMillie Neo Geo core on the Analogue
 Pocket. The core lists every supported game, whether its files are on the SD card or not. This plugin hides the games
-whose files are missing and can show all of them again.
+whose files are missing and can show all of them again. It can also compress the games to `.mlz` files, which take less
+room on the card.
 
 ## Use
 
@@ -31,7 +32,43 @@ What the plugin leaves where it is:
 A line is printed for every 25 games checked. The last line gives the totals, and how many problems there were if
 there were any. The run only stops early when `Assets/ng/uniplexed.NeoMillie/` is not on the card.
 
+## Compress games to .mlz
+
+The choice is offered when the core on the card is 0.6.2 or later. An older core gets a line that says to update.
+
+It looks for games in three places: the folders of `Assets/ng/common/` that hold `prom` and `crom0` (the Darksoft
+layout), the Darksoft `.zip` files there, and the `.neo` files in `Assets/ng/uniplexed.NeoMillie/`. It says how many it
+found, what they take now and about what they will take, and which ones cannot be compressed and why. The "after" figure
+is a fixed estimate of 5/12 of the size; the line each game ends with has the real one. Then it asks:
+
+- **Keep the originals** writes the `.mlz` files and leaves everything else. The game list then shows a game twice.
+- **Replace the originals** works one game at a time. A game's files are deleted only after its `.mlz` has been written,
+  read back, decoded and compared with them. Its JSON moves to the hidden folder, so the game is listed once.
+
+Each file is `Assets/ng/uniplexed.NeoMillie/<name>.mlz`, where the name is that of the game's JSON, so its memory card in
+`Saves/ng/uniplexed.NeoMillie/` stays the same one. A set without a JSON is named as NeoMillie's converter names it.
+The shared BIOS files are not touched.
+
+What stays as it is, with a line that says so:
+
+- A game whose name another one already has: the first is compressed.
+- An `.mlz` that is there already. With Replace it is compared with the game's files first, and they stay if it is not
+  the same game.
+- The files and the JSON of a folder that two JSONs name. The `.mlz` is still written.
+- A game that does not fit on the card. Nothing is deleted to make room. Writing a game asks for its full size plus
+  256 MB, more than the file ends up taking.
+
+A run that is stopped part-way leaves every game with its original files or a checked `.mlz`. The next time the plugin
+starts, whatever you then choose, it finishes the game or removes the unfinished file.
+
+"Show every game" after Replace brings back the JSONs of compressed games, whose files are gone; "Hide" hides them
+again.
+
 ## Changes
+
+0.2.0
+
+- "Compress games to .mlz", described above.
 
 0.1.3
 
@@ -47,7 +84,8 @@ there were any. The run only stops early when `Assets/ng/uniplexed.NeoMillie/` i
   list no longer makes the plugin delete that JSON.
 - A slot without a file name makes the JSON "not a game entry" instead of hiding it.
 
-Tested with the runtimes of Pocket Sync 7.2.1 (extism 1.41.0) and pupdate 5.10.2 (extism 1.13.0) in the test hosts of
+Compressing has been tested with synthetic games only, and no `.mlz` it wrote has been run on a Pocket. The rest was
+tested with the runtimes of Pocket Sync 7.2.1 (extism 1.41.0) and pupdate 5.10.2 (extism 1.13.0) in the test hosts of
 `tests/`, and with pupdate 5.10.2 itself on a copy of a real card's folders, all on Windows and an NTFS disk. Not
 tested: Pocket Sync itself, a card over USB, a FAT32 or exFAT volume, macOS and Linux. `tests/README.md` has the
 details.
@@ -66,4 +104,4 @@ publishes nothing. The hosts use the release title as the plugin's version.
 
 ## Licence
 
-GPL-3.0-or-later.
+GPL-3.0-or-later. `THIRD_PARTY_NOTICES.md` lists what comes from elsewhere.
