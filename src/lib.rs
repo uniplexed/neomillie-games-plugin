@@ -14,6 +14,14 @@
 //! the single list, dropping a JSON already there and leaving a card whose name is taken. It is a port of the core's
 //! uniplexed-NeoMillie-games.py and shares its hidden folder, so either can undo the other.
 
+pub mod compress;
+pub mod fsx;
+pub mod games;
+pub mod menu;
+pub mod mlz;
+pub mod settings;
+pub mod source;
+
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -607,6 +615,7 @@ fn sync_card(sd: &Path, show_all: bool, out: &mut dyn FnMut(&str)) -> io::Result
 #[cfg(target_arch = "wasm32")]
 mod plugin {
     use super::*;
+    use crate::compress::{self, Card, TestSettings};
     use extism_pdk::*;
     use serde::{Deserialize, Serialize};
 
@@ -635,18 +644,75 @@ mod plugin {
         }
     }
 
+    /// The card, with the test settings a test host gives as configuration; the real hosts give none.
+    fn card() -> Card {
+        let num = |k: &str| config::get(k).ok().flatten().and_then(|v| v.parse::<u64>().ok());
+        let test = TestSettings { stop_after: num("test_stop_after"), card_bytes: num("test_card_bytes"), max_file: num("test_max_file"), fail_after: num("test_fail_after"), corrupt: num("test_corrupt"), rot: num("test_rot") };
+        Card::new(Path::new("pocket"), test)
+    }
+
+    fn reads_mlz(card: &Card) -> bool {
+        compress::core_version(card).is_some_and(|v| v >= compress::MLZ_CORE)
+    }
+
     #[plugin_fn]
     pub fn start() -> FnResult<PluginMessage> {
-        Ok(PluginMessage::Choice {
-            name: "menu".into(),
-            query: "NeoMillie game list".into(),
-            choices: vec![HIDE.into(), SHOW_ALL.into(), EXIT.into()],
-        })
+        let mut choices: Vec<String> = vec![HIDE.into(), SHOW_ALL.into()];
+        let card = card();
+        // a game a stopped run left half done is finished first, whatever is chosen afterwards
+        compress::resume(&card, &mut |l: &str| println(l));
+        // a card without a core.json that says which version it is gets the menu of Hide and Show only
+        match compress::core_version(&card) {
+            Some(v) if v >= compress::MLZ_CORE => choices.push(menu::COMPRESS.into()),
+            Some(_) => println(menu::OLD_CORE),
+            None => {}
+        }
+        choices.push(EXIT.into());
+        Ok(PluginMessage::Choice { name: "menu".into(), query: "NeoMillie game list".into(), choices })
+    }
+
+    /// "Compress games to .mlz" and the answer about the originals; None for any other answer.
+    fn compressing(name: &str, value: &str) -> Option<PluginMessage> {
+        let originals = menu::originals_of(name, value);
+        if originals.is_none() && (name, value) != ("menu", menu::COMPRESS) {
+            return None;
+        }
+        let card = card();
+        // the answer is checked again: a host can send any value
+        if !reads_mlz(&card) {
+            println("The core on the card does not read .mlz: nothing was changed.");
+            return Some(PluginMessage::Exit);
+        }
+        let mut say = |l: &str| println(l);
+        println("Looking for games to compress...");
+        let plan = compress::plan(&card);
+        if let Some(o) = originals {
+            let t = compress::run(&card, &plan, o, &mut say);
+            println(&menu::totals_line(&t));
+        } else {
+            for l in menu::found_lines(&plan) {
+                println(&l);
+            }
+        }
+        if config::get("test_changes").ok().flatten().is_some() {
+            println(&format!("changes {}", card.changes()));
+        }
+        if originals.is_some() {
+            return Some(PluginMessage::Exit);
+        }
+        if plan.jobs.is_empty() {
+            println("Nothing to compress.");
+            return Some(PluginMessage::Exit);
+        }
+        Some(PluginMessage::Choice { name: menu::ORIGINALS_MENU.into(), query: "What to do with the originals".into(), choices: menu::choices(&plan) })
     }
 
     #[plugin_fn]
     pub fn handle_response(input: HostMessage) -> FnResult<PluginMessage> {
         if let HostMessage::Answer { name, value } = input {
+            if let Some(reply) = compressing(&name, &value) {
+                return Ok(reply);
+            }
             if let Some(show_all) = action(&name, &value) {
                 println("Checking the games on the card...");
                 match sync(Path::new("pocket"), show_all, &mut |l| println(l)) {
