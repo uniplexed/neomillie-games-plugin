@@ -87,10 +87,10 @@ again.
   list no longer makes the plugin delete that JSON.
 - A slot without a file name makes the JSON "not a game entry" instead of hiding it.
 
-Compressing has been tested with synthetic games only, and no `.mlz` it wrote has been run on a Pocket. The rest was
-tested with the runtimes of Pocket Sync 7.2.1 (extism 1.41.0) and pupdate 5.10.2 (extism 1.13.0) in the test hosts of
-`tests/`, and with pupdate 5.10.2 itself on a copy of a real card's folders, all on Windows and an NTFS disk. Not
-tested: Pocket Sync itself, a card over USB, a FAT32 or exFAT volume, macOS and Linux. `tests/README.md` has the
+Compressing has been tested with synthetic games, and with three real games on a Pocket's exFAT card over its USB
+access, where the `.mlz` files came out with the same contents as the ones from NeoMillie Converter. It was run in test
+hosts with the runtimes of Pocket Sync 7.2.1 (extism 1.41.0) and pupdate 5.10.2 (extism 1.13.0). Not tested: the Pocket
+Sync and pupdate applications themselves with this version, a FAT32 volume, macOS and Linux. `tests/README.md` has the
 details.
 
 ## Build
