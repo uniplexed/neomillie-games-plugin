@@ -3,7 +3,7 @@
 //! "pocket", a host folder as "host", host functions print_msg and open_url. host-new pins the extism release Pocket
 //! Sync 7.2.1 uses, host-old the one in pupdate 5.10.2's Extism.runtime.all; both build this file.
 //!
-//!   host <plugin.wasm> <card> [--ro] [--host-dir D] [--timeout-ms N] [--cancel-ms N] [--send JSON]... [--keep-going]
+//!   host <plugin.wasm> <card> [--ro] [--host-dir D] [--timeout-ms N] [--cancel-ms N] [--send JSON]... [--keep-going] [--config K=V]...
 //!
 //! Calls start, then handle_response with each --send in turn (default: the answer "Hide games that are not on the
 //! card"), and stops at the first Exit. Lines: "<< message" for what the plugin returns, "!! error" for a failed
@@ -44,6 +44,7 @@ fn main() {
     let card = args.next().expect("usage: host <plugin.wasm> <card> [options]");
     let (mut ro, mut host_dir, mut timeout, mut cancel, mut sends) = (false, None, None, None, vec![]);
     let mut keep_going = false;
+    let mut config = vec![];
     while let Some(a) = args.next() {
         match a.as_str() {
             "--ro" => ro = true,
@@ -52,6 +53,7 @@ fn main() {
             "--timeout-ms" => timeout = args.next().map(|v| v.parse::<u64>().unwrap()),
             "--cancel-ms" => cancel = args.next().map(|v| v.parse::<u64>().unwrap()),
             "--send" => sends.push(args.next().unwrap()),
+            "--config" => config.push(args.next().unwrap()),
             _ => panic!("unknown option {a}"),
         }
     }
@@ -61,6 +63,10 @@ fn main() {
     let mut manifest = Manifest::new([Wasm::file(&wasm)])
         .with_allowed_path(if ro { format!("ro:{card}") } else { card.clone() }, "pocket")
         .with_config_key("locale", "en");
+    for c in &config {
+        let (k, v) = c.split_once('=').expect("--config K=V");
+        manifest = manifest.with_config_key(k, v);
+    }
     if let Some(h) = host_dir {
         manifest = manifest.with_allowed_path(h, "host");
     }

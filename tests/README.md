@@ -6,8 +6,9 @@ One command builds everything and runs every test:
 
 It exits non-zero if any step fails or is left out, and its output is the evidence of a run. It needs Windows on an
 NTFS disk (the 1601 dates and the operation counts use Win32 calls), Python 3.11, Rust with the `wasm32-wasip1` target,
-and `tools/sd_games.py` of the NeoMillie repository, found at `../neomillie/build/wt-json/tools/sd_games.py` or
-through the environment variable `SD_GAMES`. The work folder is scratch space. The steps write only there and in the
+`tools/sd_games.py` of the NeoMillie repository, found at `../neomillie/build/wt-json/tools/sd_games.py` or through the
+environment variable `SD_GAMES`, and its `tools/cartconv`, found at `../neomillie/build/wt-mlz/tools/cartconv` or
+through `CARTCONV`. The work folder is scratch space. The steps write only there and in the
 repository's `target` folders; the pupdate step also starts the pupdate.exe it is given, on a folder inside the work
 folder.
 
@@ -81,6 +82,23 @@ To see what the tests say of another build, point `PLUGIN_NATIVE` and `PLUGIN_WA
 `--trees-only` the fuzz compares the cards and not the lines, which 0.1.2 worded differently: of seeds 0 to 199, the
 0.1.2 plugin differs from the model on 125 and the script of that time on 108.
 
+## Compressing to .mlz
+
+The oracle is `tools/cartconv`. The games are bytes made by the tests, never a ROM.
+
+| Step | What it covers |
+|---|---|
+| `gen_games.py` | `src/games.rs` is the game list of `cartconv` (`--write` regenerates it) |
+| `mlz_cases.py` | Darksoft folders, zips (deflate and stored), `.neo` with and without settings, `prom1`, V2, an accented name, each against what `cartconv` writes: header, settings block, decoded regions and which regions are compressed; Keep, Replace, Keep then Replace; duplicate names, a broken and a corrupt zip, an `.mlz` of another game, a folder two JSONs name. Native and both hosts |
+| `mlz_room.py` | A full card, a write that fails halfway, a byte stored wrong before and after the read back, a file the file system cannot take; the next game goes on. Native and both hosts |
+| `mlz_cuts.py` | The run stopped after each change to the card, for Keep, Replace and Keep then Replace, then run again twice; the second run is stopped too. Natively at every change, in the hosts with `--quick` (every third of the second run). And the games removed after a stop |
+| `mlz_menu.py` | What `start` offers for each core version, the two questions, answers that must change nothing; both hosts |
+| `mlz_big.py` | A 100 MB game, one that compresses and one of noise, natively and in both hosts: seconds and peak memory |
+| `mlz_mutants.py` | Faults put in `src/compress.rs` one at a time; each must make one of the steps above fail |
+
+The native build for these is `examples/compress.rs`. The test settings (stop after the nth change, card size, largest
+file, failing and corrupting writes) reach the module as configuration of the test hosts; the real hosts give none.
+
 ## What is not covered
 
 - A FAT32 or exFAT volume. Making one on this PC needs administrator rights (diskpart), so every card here is on NTFS.
@@ -89,6 +107,9 @@ To see what the tests say of another build, point `PLUGIN_NATIVE` and `PLUGIN_WA
   which is what costs time there, and measures time on a local disk.
 - Pocket Sync itself: its runtime is the one in `host-new`, but the application was not driven.
 - macOS and Linux hosts.
+- An `.mlz` written by the plugin, run on a Pocket.
+- Zip64 zips, which the plugin refuses, and names in a zip that are not UTF-8.
+- A host that limits the plugin's memory.
 - Access time 0 exactly. Windows takes 0 as "leave it" when setting a time, so the tests set FILETIME 1, which is
   still 1601 and takes the same path through pupdate's runtime (the `stat:` mutants show it panics there).
 - A run cut in WASM. `cut.py` cuts the native build and the script after each of their changes; in WASM the same code

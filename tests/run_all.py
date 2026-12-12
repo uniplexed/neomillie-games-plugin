@@ -48,7 +48,7 @@ if __name__ == "__main__":
     seeds = a[a.index("--seeds") + 1] if "--seeds" in a else "400"
     repo, t = harness.REPO, HERE
     results = [
-        step("build: native entry point", [CARGO, "build", "--release", "--example", "sync"], repo),
+        step("build: native entry points", [CARGO, "build", "--release", "--example", "sync", "--example", "compress"], repo),
         step("build: plugin.wasm", [CARGO, "build", "--release", "--target", "wasm32-wasip1"], repo),
         step("build: host-new (extism 1.41.0)", [CARGO, "build", "--release", "--locked"], t / "host-new"),
         step("build: host-old (extism 1.13.0, wasi-common 37)", [CARGO, "build", "--release", "--locked"], t / "host-old"),
@@ -67,7 +67,19 @@ if __name__ == "__main__":
             step("cuts after every change", PY + [t / "cut.py", work / "cut"]),
             step("cards dated 1601", PY + [t / "old_times.py", work / "old"]),
             step("cost against the number of games", PY + [t / "timing.py", work / "timing"]),
+            step("src/games.rs is cartconv's game list", PY + [t / "gen_games.py"]),
+            step("compress: cases against cartconv (native)", PY + [t / "mlz_cases.py", work / "mlz-cases"]),
+            step("compress: no room and failed writes (native)", PY + [t / "mlz_room.py", work / "mlz-room"]),
+            step("compress: cuts after every change (native)", PY + [t / "mlz_cuts.py", work / "mlz-cuts"]),
+            step("compress: menus (both hosts)", PY + [t / "mlz_menu.py", work / "mlz-menu"]),
         ]
+        for w in ("new", "old"):
+            results += [
+                step(f"compress: cases through plugin.wasm (host-{w})", PY + [t / "mlz_cases.py", work / f"mlz-cases-{w}", "--wasm", w]),
+                step(f"compress: no room and failed writes (host-{w})", PY + [t / "mlz_room.py", work / f"mlz-room-{w}", "--wasm", w]),
+                step(f"compress: cuts (host-{w})", PY + [t / "mlz_cuts.py", work / f"mlz-cuts-{w}", "--quick", "--wasm", w]),
+            ]
+        results.append(step("compress: a 100 MB game, seconds and memory", PY + [t / "mlz_big.py", work / "mlz-big"]))
         real = ["--real-card" in a and a[a.index("--real-card") + 1]]
         if "--pupdate" in a:
             real += ["--pupdate", a[a.index("--pupdate") + 1], a[a.index("--pupdate") + 2]]
@@ -82,6 +94,7 @@ if __name__ == "__main__":
             results.append(("mutants", "NOT RUN", 0))
         else:
             results.append(step("mutants", PY + [t / "mutants.py", work / "mutants"]))
+            results.append(step("mutants of compressing", PY + [t / "mlz_mutants.py", work / "mlz-mutants"]))
     print("\n=== summary")
     for name, state, took in results:
         print(f"{state:8} {took:6.0f} s  {name}")
