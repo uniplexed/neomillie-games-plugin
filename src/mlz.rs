@@ -139,7 +139,9 @@ pub fn read_full<R: Read + ?Sized>(r: &mut R, buf: &mut [u8]) -> io::Result<usiz
 
 /// The raw LZMA1 stream of everything src gives, or None when it would be at least `raw` bytes.
 pub fn encode(src: &mut dyn Read, raw: u64) -> io::Result<Option<Vec<u8>>> {
-    let sink = Limited { buf: vec![], limit: (raw as usize).saturating_sub(1) };
+    // the whole limit at once: a Vec that doubles its way there takes half as much again for data that does not compress
+    let limit = (raw as usize).saturating_sub(1);
+    let sink = Limited { buf: Vec::with_capacity(limit), limit };
     let mut w = LzmaWriter::new_no_header(sink, &options(), false).map_err(|e| io::Error::other(format!("lzma: {e}")))?;
     let mut buf = vec![0u8; 1 << 20];
     loop {
