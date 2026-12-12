@@ -1,6 +1,6 @@
 # Third-party notices
 
-NeoMillie Games is GPL-3.0-or-later. What it uses, and where it comes from.
+NeoMillie Games is GPL-3.0-or-later.
 
 ## Code adapted from other projects
 
