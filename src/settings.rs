@@ -123,8 +123,8 @@ pub struct Facts<'a> {
 }
 
 /// The registers of a game: the file's own block; else the game list's, by the set's name, or by a name like it that
-/// fits sets of one answer; else MiSTer's table by NGH; and then, when the game has a V2 region and the registers are
-/// not there, the V2 ones from the sizes of V1 and V2.
+/// fits sets of one answer; else MiSTer's table by NGH; and then, when the game has a V2 region, the V2 registers from
+/// the sizes of V1 and V2 where they are missing or are for another V1 (a block's own stay).
 pub fn settings_for(f: &Facts) -> Result<Settings, String> {
     let mut got: Option<Settings> = f.have.cloned();
     if got.is_none() {
@@ -152,11 +152,18 @@ pub fn settings_for(f: &Facts) -> Result<Settings, String> {
     if f.v2 > 0 && f.v1 > 0 && f.v1 < 1 << 24 {
         let bits = 64 - (f.v2 - 1).leading_zeros();
         let extra = [(0x30C, 1), (0x310, f.v1 as u32), (0x314, ((1u64 << bits) - 1) as u32)];
-        if extra.iter().any(|(k, _)| !got.as_ref().is_some_and(|g| g.contains_key(k))) {
-            let mut all: Settings = extra.into_iter().collect();
-            all.extend(got.unwrap_or_default());
-            got = Some(all);
+        // a block's registers were written for this file, and the list's hold while its V1 is the list's; a list offset
+        // that is not this file's V1 size is for another layout (Darksoft's), and the sizes win
+        let mut all = got.unwrap_or_default();
+        let theirs = f.have.is_none() && all.get(&0x310).is_some_and(|&v| v != f.v1 as u32);
+        for (k, v) in extra {
+            if theirs {
+                all.insert(k, v);
+            } else {
+                all.entry(k).or_insert(v);
+            }
         }
+        got = Some(all);
     }
     Ok(got.unwrap_or_default())
 }
@@ -201,6 +208,11 @@ mod tests {
         f.v1 = 1000;
         f.v2 = 600;
         assert_eq!(settings_for(&f).unwrap(), Settings::from([(0x30C, 1), (0x310, 1000), (0x314, 1023)]));
+        // a .neo with its own V2 region, as other tools hold NAM-1975: the list's offset is for the Darksoft layout
+        let mut n = facts("nam1975", 0, 0);
+        n.v1 = 0x80000;
+        n.v2 = 0x180000;
+        assert_eq!(settings_for(&n).unwrap(), Settings::from([(0x30C, 1), (0x310, 0x80000), (0x314, 0x1FFFFF)]));
         assert_eq!(clean_name("a:b  c.").unwrap(), "a b c");
         assert_eq!(clean_name("CON.x").unwrap(), "CON_.x");
         assert_eq!(clean_name("COM0").unwrap(), "COM0");
