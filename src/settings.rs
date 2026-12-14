@@ -85,20 +85,20 @@ fn quirks(ngh: u32, p: u64, s: u64, name: &[u8]) -> Option<Settings> {
         0x052 | 0x047 => r(Q { hw: 1, ..q() }),
         0x006 => r(Q { hw: 2, ..q() }),
         0x263 if s == 524_288 => r(Q { cmc: 1, ..q() }),
-        0x253 if p == P9 => {
-            if name.get(27) == Some(&b'A') { r(Q { sma: 3, cmc: 1, ..q() }) } else { r(Q { cmc: 1, sma: 2, ..q() }) }
-        }
-        0x251 if p == P9 => r(Q { sma: 1, p_wait: 1, ..q() }),
-        0x257 => r(Q { cmc: 2, sma: 5, p_wait: 1, ..q() }),
+        0x253 if name.get(27) == Some(&b'A') => r(Q { sma: 3, cmc: 1, ..q() }),
+        0x253 if p == P9 => r(Q { cmc: 1, sma: 2, ..q() }),
+        0x251 | 0x151 if p == P9 => r(Q { sma: 1, p_wait: 1, ..q() }),
+        0x257 if p == P9 => r(Q { cmc: 2, sma: 5, p_wait: 1, ..q() }),
+        0x257 => r(Q { cmc: 2, ..q() }),
         0x271 if p == P9 => r(Q { cmc: 2, pvc: 1, ..q() }),
         0x055 => r(Q { rom_wait: 1, p_wait: 1, ..q() }),
         0x266 => r(Q { cmc: 2, ..q() }),
         0x256 if p == P9 => r(Q { cmc: 1, sma: 4, ..q() }),
+        0x256 if p == P5 => r(Q { cmc: 1, ..q() }),
         0x268 if p == P8 => r(Q { pvc: 1, ..q() }),
         0x268 if p == P5 => r(Q { ms5p: 1, ..q() }),
-        0x269 if p == P8 => {
-            if name.get(15) == Some(&b'S') { r(Q { pvc: 1, ..q() }) } else { r(Q { cmc: 2, pvc: 1, ..q() }) }
-        }
+        0x269 if name.get(15) == Some(&b'S') => r(Q { pvc: 1, ..q() }),
+        0x269 if p == P8 || p == P9 => r(Q { cmc: 2, pvc: 1, ..q() }),
         0x008 | 0x3E7 => r(Q { xram: 1, ..q() }),
         _ => return None,
     })
@@ -213,6 +213,20 @@ mod tests {
         n.v1 = 0x80000;
         n.v2 = 0x180000;
         assert_eq!(settings_for(&n).unwrap(), Settings::from([(0x30C, 1), (0x310, 0x80000), (0x314, 0x1FFFFF)]));
+        // the rows added for other tools' .neo files, as tools/cartconv/quirks.py has them
+        let named = |at: usize, c: u8| { let mut n = vec![0u8; 33]; n[at] = c; n };
+        for (ngh, p, name, want) in [
+            (0x151, P9, vec![], Some(vec![(0x400, 1), (0x408, 1)])),
+            (0x253, P8, named(27, b'A'), Some(vec![(0x408, 3), (0x40C, 1)])),
+            (0x256, P5, vec![], Some(vec![(0x40C, 1)])),
+            (0x257, P9, vec![], Some(vec![(0x400, 1), (0x408, 5), (0x40C, 2)])),
+            (0x257, P5, vec![], Some(vec![(0x40C, 2)])),
+            (0x269, P9, vec![], Some(vec![(0x404, 1), (0x40C, 2)])),
+            (0x269, P9, named(15, b'S'), Some(vec![(0x404, 1)])),
+            (0x151, P5, vec![], None),
+        ] {
+            assert_eq!(quirks(ngh, p, 0, &name), want.map(|w| w.into_iter().collect()), "{ngh:#x} {p}");
+        }
         assert_eq!(clean_name("a:b  c.").unwrap(), "a b c");
         assert_eq!(clean_name("CON.x").unwrap(), "CON_.x");
         assert_eq!(clean_name("COM0").unwrap(), "COM0");
