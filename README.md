@@ -48,7 +48,7 @@ is a fixed estimate of 5/12 of the size; the line each game ends with has the re
 Each file is `Assets/ng/uniplexed.NeoMillie/<name>.mlz`, where the name is that of the game's JSON, so its memory card in
 `Saves/ng/uniplexed.NeoMillie/` stays the same one. A set without a JSON is named as NeoMillie's converter names it.
 A `.neo` keeps its own file name.
-The shared BIOS files are not touched.
+The shared BIOS files stay as they are.
 
 What stays as it is, with a line that says so:
 
@@ -58,7 +58,7 @@ What stays as it is, with a line that says so:
 - The files and the JSON of a folder that two JSONs name. The `.mlz` is still written.
 - With Replace, the files and the JSON of a game that lacks a file its JSON loads, and a zip that holds anything besides
   the game's files. The `.mlz` is still written.
-- A game that does not fit on the card. Nothing is deleted to make room. Writing a game asks for its full size plus
+- A game that does not fit on the card. No other file is deleted to make room. Writing a game asks for its full size plus
   256 MB, more than the file ends up taking.
 
 A run that is stopped part-way leaves every game with its original files or a checked `.mlz`. The next time the plugin
@@ -103,7 +103,7 @@ The tests, and how to run all of them with one command, are in `tests/README.md`
 
 To release, run the "Release" workflow (`.github/workflows/release.yml`) with the version in `Cargo.toml`. It tests
 and builds first and then creates the release with `plugin.wasm` and `plugin.json` attached, so a build that fails
-publishes nothing. The hosts use the release title as the plugin's version.
+stops before any release exists. The hosts use the release title as the plugin's version.
 
 ## Licence
 

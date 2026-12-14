@@ -12,12 +12,12 @@ through `CARTCONV`. The work folder is scratch space. The steps write only there
 repository's `target` folders; the pupdate step also starts the pupdate.exe it is given, on a folder inside the work
 folder.
 
-Three things are not in the repository and are given on the command line:
+Three things come from outside the repository and are given on the command line:
 
 - `<card copy>`: a folder with the `Assets`, `Saves` and hidden folders of a real card, the JSONs whole (other files
   may be empty). Without it, pass `--without-real-card`; the run then ends as not green.
 - `<pupdate.exe>`: a copy of pupdate kept for tests. It is only ever started with `-p` on a folder the test made,
-  because it moves its `plugins` folder there. Never give it a card.
+  because it moves its `plugins` folder there. Give it only folders made for the tests.
 - `<plugins template>`: a folder holding `plugins/uniplexed.neomillie-games-plugin/` and `pupdate_settings.json` as
   pupdate leaves them after installing the plugin once. The test puts this build's `plugin.wasm` in a copy of it.
 
@@ -35,7 +35,7 @@ Five implementations of the same rules are compared on the same cards:
 
 After a run each card must be the tree the model gives (paths, sizes, SHA-256), and each implementation's last line
 and its count of memory cards left in place must be the model's. On wasm the plugin reads and changes the card through
-WASI calls of its own (`mod card` in `src/lib.rs`), which the native build does not have, so every test that can runs
+WASI calls of its own (`mod card` in `src/lib.rs`), which only the wasm build has, so every test that can runs
 under both hosts as well.
 
 ## The steps
@@ -43,7 +43,7 @@ under both hosts as well.
 | Step | What it covers |
 |---|---|
 | `cargo test` | Unit tests: one for each of the six defects fixed in 0.1.3, and the cases 0.1.2 had |
-| `wasm_imports.py` | `plugin.wasm` imports no WASI call that returns file times, so it cannot ask for them on any host |
+| `wasm_imports.py` | `plugin.wasm` imports only WASI calls that return no file times, so it cannot ask for them on any host |
 | `sd_games.py --selftest` | The script's own tests |
 | `fakecard.py selftest` | The card generator gives the same card and the same changes for the same seed |
 | `cases.py` | 25 small cards with the outcome written by hand, on the four implementations: each rule, each odd input, and a folder whose listing is larger than the plugin's first buffer |
@@ -84,7 +84,7 @@ To see what the tests say of another build, point `PLUGIN_NATIVE` and `PLUGIN_WA
 
 ## Compressing to .mlz
 
-The oracle is `tools/cartconv`. The games are bytes made by the tests, never a ROM.
+The oracle is `tools/cartconv`. The games are bytes made by the tests.
 
 | Step | What it covers |
 |---|---|

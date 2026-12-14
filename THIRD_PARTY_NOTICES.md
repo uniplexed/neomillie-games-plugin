@@ -31,15 +31,14 @@ NeoMillie Games is GPL-3.0-or-later.
   SOFTWARE.
 
 - The `.mlz` layout, the settings and the names follow `tools/cartconv` of the NeoMillie repository
-  (GPL-3.0-or-later); the tests compare this plugin with it, and it is not part of what is built. `src/games.rs` is
+  (GPL-3.0-or-later); the tests compare this plugin with it, and it stays outside the build. `src/games.rs` is
   generated from its game list.
 - The per-game settings for a game that is not in the list follow the table `neo_quirks` of MiSTer's
   `neogeo_loader.cpp` (Main_MiSTer, GPL).
 
 ## Crates
 
-Each is used under the licence shown (where it offers a choice, the permissive one). The build downloads them; none is
-copied into this repository. `lzma-rust2` is the LZMA encoder and decoder of the `.mlz` file, `flate2` reads zip
+Each is used under the licence shown (where it offers a choice, the permissive one). The build downloads them; the repository holds none of their code. `lzma-rust2` is the LZMA encoder and decoder of the `.mlz` file, `flate2` reads zip
 entries.
 
 | Crate | Version | Licence |
