@@ -69,6 +69,12 @@ again.
 
 ## Changes
 
+0.2.1
+
+- A `.neo` that keeps its ADPCM-B sound (V2) in a region of its own keeps that layout when it is compressed, so its
+  sound plays right. 0.2.0 put that region at the Darksoft layout's offset.
+- The protection table has the rows the core uses for `.neo` files made by other tools.
+
 0.2.0
 
 - "Compress games to .mlz", described above.
