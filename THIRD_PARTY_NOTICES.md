@@ -38,7 +38,8 @@ NeoMillie Games is GPL-3.0-or-later.
 
 ## Crates
 
-Each is used under the licence shown (where it offers a choice, the permissive one). The build downloads them; the repository holds none of their code. `lzma-rust2` is the LZMA encoder and decoder of the `.mlz` file, `flate2` reads zip
+Each is used under the licence shown (where it offers a choice, the permissive one). The build downloads them; the
+repository holds none of their code. `lzma-rust2` is the LZMA encoder and decoder of the `.mlz` file, `flate2` reads zip
 entries.
 
 | Crate | Version | Licence |
