@@ -67,6 +67,13 @@ starts, whatever you then choose, it finishes the game or removes the unfinished
 "Show every game" after Replace brings back the JSONs of compressed games, whose files are gone; "Hide" hides them
 again.
 
+## MAME zips
+
+The plugin cannot convert MAME zips. Converting one takes lithogen, a separate program, and pupdate and Pocket Sync run
+a plugin in a sandbox that cannot start another program. Use [NeoMillie
+Converter](https://github.com/uniplexed/neomillie/releases) for MAME zips: it runs lithogen and writes `.mlz`, `.neo` or
+Darksoft files. The plugin does compress zips of Darksoft sets.
+
 ## Changes
 
 0.2.1
